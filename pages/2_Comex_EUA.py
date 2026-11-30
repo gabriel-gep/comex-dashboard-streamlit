@@ -376,18 +376,22 @@ _UNIDADES_PT = {
 
 
 @st.cache_data(show_spinner=False)
-def _traduzir_unidade_cached(u):
-    chave = u.strip().lower()
-    if chave in _UNIDADES_PT:
-        return _UNIDADES_PT[chave]
-    # Unidade fora do dicionário: tradução automática (se disponível);
-    # em qualquer falha, mantém o texto original.
+def _traduzir_auto_v2(u):
+    # Tradução automática (só para unidades fora do dicionário); em qualquer
+    # falha, devolve None para NÃO guardar o texto original em cache.
     try:
         from deep_translator import GoogleTranslator
         t = GoogleTranslator(source="en", target="pt").translate(u)
-        return t.strip().lower() if t else u
+        return t.strip().lower() if t else None
     except Exception:
-        return u
+        return None
+
+
+def _traduzir_unidade_cached(u):
+    chave = u.strip().lower()
+    if chave in _UNIDADES_PT:  # dicionário fora do cache
+        return _UNIDADES_PT[chave]
+    return _traduzir_auto_v2(u) or u
 
 
 def traduzir_unidade(u):
