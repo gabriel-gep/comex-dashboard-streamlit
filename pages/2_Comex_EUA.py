@@ -360,6 +360,18 @@ _UNIDADES_PT = {
     "troy ounces": "onças troy", "square centimeters": "centímetros quadrados",
     "kilograms of total sugars": "quilogramas de açúcares totais",
     "kilograms of u-235": "quilogramas de U-235", "no quantity": "sem quantidade",
+    # variantes de plural/singular e outras unidades comuns do HTS
+    "dozens": "dúzias", "dozen pair": "dúzias de pares", "numbers": "unidades",
+    "units": "unidades", "unit": "unidade", "square meter": "metro quadrado",
+    "liter": "litro", "cubic meter": "metro cúbico", "metric ton": "tonelada métrica",
+    "gram": "grama", "barrel": "barril", "carat": "quilate", "gallon": "galão",
+    "pound": "libra", "square yard": "jarda quadrada", "linear meter": "metro linear",
+    "meters": "metros", "meter": "metro", "thousand square feet": "milhares de pés quadrados",
+    "thousand square meters": "milhares de metros quadrados", "cubic feet": "pés cúbicos",
+    "thousand cubic meters": "milhares de metros cúbicos", "tons": "toneladas",
+    "ton": "tonelada", "pieces": "peças", "piece": "peça", "sets": "conjuntos",
+    "set": "conjunto", "bushels": "alqueires", "head": "cabeças", "heads": "cabeças",
+    "kilowatt hours": "quilowatts-hora", "thousand kilowatt hours": "milhares de quilowatts-hora",
 }
 
 
