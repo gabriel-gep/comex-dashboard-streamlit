@@ -685,13 +685,24 @@ def run_report(query: dict, token: str) -> dict:
         "Content-Type": "application/json; charset=utf-8",
         "Authorization": f"Bearer {token}",
     }
-    resp = requests.post(
-        f"{BASE_URL}/api/v2/report2/runReport",
-        headers=headers,
-        json=query,
-        verify=False,
-        timeout=30,
-    )
+    # O DataWeb limita a taxa de requisições (HTTP 429). Tenta de novo com
+    # espera crescente antes de desistir.
+    import time
+    for tentativa in range(4):
+        resp = requests.post(
+            f"{BASE_URL}/api/v2/report2/runReport",
+            headers=headers,
+            json=query,
+            verify=False,
+            timeout=30,
+        )
+        if resp.status_code != 429 or tentativa == 3:
+            break
+        try:
+            espera = float(resp.headers.get("Retry-After", ""))
+        except ValueError:
+            espera = 0
+        time.sleep(min(max(espera, 2 * (tentativa + 1)), 15))
     resp.raise_for_status()
     return resp.json()
 
