@@ -29,6 +29,19 @@ import pandas as pd
 import requests
 
 BASE_URL = "https://api.census.gov/data/timeseries/intltrade/imports/hs"
+BASE_URL_EXPORT = "https://api.census.gov/data/timeseries/intltrade/exports/hs"
+
+FIELDS_EXPORT = [
+    "E_COMMODITY",
+    "E_COMMODITY_SDESC",
+    "DISTRICT",
+    "DIST_NAME",
+    "CTY_CODE",
+    "CTY_NAME",
+    "ALL_VAL_MO",
+    "AIR_VAL_MO",
+    "VES_VAL_MO",
+]
 
 FIELDS = [
     "I_COMMODITY",
@@ -62,6 +75,7 @@ def fetch_mode_of_transport(
     district_codes: Optional[list[str]] = None,
     country_codes: Optional[list[str]] = None,
     timeout: int = 30,
+    fluxo: str = "import",
 ) -> pd.DataFrame:
     """
     Busca valor de importação por modo de transporte (Aéreo, Marítimo,
@@ -82,7 +96,10 @@ def fetch_mode_of_transport(
     """
     # A Census API não tem nível de 8 dígitos: consulta os HTS-10 que começam
     # com o código (curinga "*") e depois soma tudo de volta no código de 8.
-    agrupar_hts8 = len(hts_code) == 8 and comm_lvl is None
+    exp = fluxo == "export"
+    campo_com = "E_COMMODITY" if exp else "I_COMMODITY"
+    campo_tot = "ALL_VAL_MO" if exp else "GEN_VAL_MO"
+    agrupar_hts8 = (not exp) and len(hts_code) == 8 and comm_lvl is None
     if agrupar_hts8:
         comm_lvl = "HS10"
         codigo_api = hts_code + "*"
@@ -92,8 +109,8 @@ def fetch_mode_of_transport(
             comm_lvl = _inferir_comm_lvl(hts_code)
 
     params = {
-        "get": ",".join(FIELDS),
-        "I_COMMODITY": codigo_api,
+        "get": ",".join(FIELDS_EXPORT if exp else FIELDS),
+        campo_com: codigo_api,
         "time": _time_param(year_start, year_end),
         "key": api_key,
     }
@@ -104,7 +121,7 @@ def fetch_mode_of_transport(
     if country_codes:
         params["CTY_CODE"] = ",".join(country_codes)
 
-    resp = requests.get(BASE_URL, params=params, timeout=timeout)
+    resp = requests.get(BASE_URL_EXPORT if exp else BASE_URL, params=params, timeout=timeout)
 
     if resp.status_code == 204:
         return pd.DataFrame()
@@ -130,24 +147,24 @@ def fetch_mode_of_transport(
     if df.empty:
         return df
 
-    for col in ["GEN_VAL_MO", "AIR_VAL_MO", "VES_VAL_MO"]:
+    for col in [campo_tot, "AIR_VAL_MO", "VES_VAL_MO"]:
         df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
 
     df["TERRESTRE_VAL_MO"] = (
-        df["GEN_VAL_MO"] - df["AIR_VAL_MO"] - df["VES_VAL_MO"]
+        df[campo_tot] - df["AIR_VAL_MO"] - df["VES_VAL_MO"]
     ).clip(lower=0)
 
     df["Ano"] = df["time"].str[:4]
     df["Mes_Num"] = df["time"].str[5:7]
 
     df = df.rename(columns={
-        "I_COMMODITY": "HTS",
-        "I_COMMODITY_SDESC": "Description",
+        campo_com: "HTS",
+        campo_com + "_SDESC": "Description",
         "DISTRICT": "District_Code",
         "DIST_NAME": "District",
         "CTY_CODE": "Country_Code",
         "CTY_NAME": "Country",
-        "GEN_VAL_MO": "Valor Total",
+        campo_tot: "Valor Total",
         "AIR_VAL_MO": "Valor Aereo",
         "VES_VAL_MO": "Valor Maritimo",
         "TERRESTRE_VAL_MO": "Valor Terrestre",
@@ -181,6 +198,7 @@ def fetch_mode_of_transport_multi_hts(
     comm_lvl: Optional[str] = None,
     district_codes: Optional[list[str]] = None,
     country_codes: Optional[list[str]] = None,
+    fluxo: str = "import",
 ) -> pd.DataFrame:
     """
     Mesma coisa que fetch_mode_of_transport, mas para vários HTS de uma
@@ -191,6 +209,7 @@ def fetch_mode_of_transport_multi_hts(
         df_hts = fetch_mode_of_transport(
             hts, year_start, year_end, api_key, comm_lvl,
             district_codes=district_codes, country_codes=country_codes,
+            fluxo=fluxo,
         )
         if not df_hts.empty:
             partes.append(df_hts)
