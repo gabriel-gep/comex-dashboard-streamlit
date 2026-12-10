@@ -444,7 +444,8 @@ with st.expander("Fontes e base de valor"):
             "**Base de valor:** em exportação só existe **FAS** (*FAS Value*, *Free Alongside Ship*): "
             "valor da mercadoria no porto de embarque nos EUA, sem frete nem seguro internacionais "
             "(comparável ao FOB). CIF só existe para importações.  \n"
-            "O gráfico de Modal de Transporte (Census API) ainda não está disponível para Exportações."
+            "O gráfico de Modal de Transporte (Census API) também está disponível para Exportações "
+            "(valor total exportado, em Valor USD)."
         )
     else:
         st.markdown(
@@ -1234,10 +1235,10 @@ if buscar:
 @st.cache_data(show_spinner=False, ttl=3600)
 def _fetch_census_modal_cached(
     hts_tuple, year_start_str, year_end_str, api_key,
-    district_codes_tuple=None, country_codes_tuple=None,
+    district_codes_tuple=None, country_codes_tuple=None, fluxo="import",
 ):
     return census_trade_client.fetch_mode_of_transport_multi_hts(
-        list(hts_tuple), year_start_str, year_end_str, api_key,
+        list(hts_tuple), year_start_str, year_end_str, api_key, fluxo=fluxo,
         district_codes=list(district_codes_tuple) if district_codes_tuple else None,
         country_codes=list(country_codes_tuple) if country_codes_tuple else None,
     )
@@ -3106,22 +3107,19 @@ if "df_eua_multi" in st.session_state:
                     Fonte: Census Bureau International Trade API -- Aéreo e Marítimo
                     diretos da fonte; Terrestre (rodoviário/ferroviário) calculado
                     por diferença em relação ao total.
+                    Em Exportação, o valor do Census é o total exportado (pode diferir
+                    levemente do DataWeb "doméstico").
                 </p>
                 """,
                 unsafe_allow_html=True,
             )
 
-            if eh_export:
-                st.info(
-                    "O gráfico de Modal de Transporte (Census API) ainda não está "
-                    "disponível para **Exportações**."
-                )
-            elif metrica_grafico in ("Quantidade", "Preço médio"):
+            if metrica_grafico in ("Quantidade", "Preço médio"):
                 st.info(
                     "Modal de transporte só está disponível para **Valor (USD)** -- "
                     "a Census API não expõe quantidade quebrada por modal."
                 )
-            elif base_curta != "FOB":
+            elif (not eh_export) and base_curta != "FOB":
                 st.info(
                     "Modal de transporte só está disponível na base de valor **FOB (Customs Value)** -- "
                     "a Census API usada aqui traz o valor aduaneiro, não o CIF."
@@ -3165,6 +3163,7 @@ if "df_eua_multi" in st.session_state:
                             tuple(hts_para_buscar), str(year_start), str(year_end), CENSUS_API_KEY,
                             tuple(district_codes_census) if district_codes_census else None,
                             tuple(country_codes_census) if country_codes_census else None,
+                            "export" if eh_export else "import",
                         )
                     except Exception as e:
                         df_census = None
