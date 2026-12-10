@@ -444,15 +444,10 @@ with st.expander("Fontes e base de valor"):
             "**Exportações totais** (*Total Exports*: domésticas + reexportações, isto é, bens "
             "estrangeiros enviados de volta ao exterior). "
             f"Tipo selecionado agora: **{'domésticas' if tipo_export == 'Export' else 'totais'}**.  \n\n"
-            "**Regras de código para EXPORTAÇÃO** (numeração **Schedule B**):  \n"
-            "- **6 dígitos:** igual ao HTS de importação (ex.: `090210`). Sempre aceito.  \n"
-            "- **10 dígitos:** número da **Schedule B**, que **não é o mesmo** do HTS de importação "
-            "(só os 6 primeiros dígitos coincidem). Se o número não existir na Schedule B, o DataWeb o rejeita "
-            "(ex.: o HTS de importação `0902109015` é inválido em exportação). Consulte os números em "
-            "census.gov/foreign-trade/schedules/b.  \n"
-            "- **8 dígitos:** não existem em exportação. São reduzidos aos 6 primeiros.  \n"
-            "- **Mistura de 6 e 10 dígitos** na mesma busca: tudo é reduzido a 6 dígitos. "
-            "O nível de 10 dígitos só é usado quando **todos** os códigos digitados têm 10 dígitos.  \n\n"
+            "**Regras de código para EXPORTAÇÃO:**  \n"
+            "- Só são aceitos códigos de **6 dígitos** (ex.: `090210`), que coincidem com o HTS de importação.  \n"
+            "- Códigos de 8 ou 10 dígitos são **reduzidos aos 6 primeiros** (a numeração de exportação, "
+            "Schedule B, é diferente do HTS de importação a partir do 7º dígito).  \n\n"
             "**Base de valor:** em exportação só existe **FAS** (*FAS Value*, *Free Alongside Ship*): "
             "valor da mercadoria no porto de embarque nos EUA, sem frete nem seguro internacionais "
             "(comparável ao FOB). CIF só existe para importações.  \n"
@@ -472,7 +467,7 @@ with st.expander("Fontes e base de valor"):
             "- **Não misture tamanhos** na mesma busca: se misturar, todos os códigos são reduzidos ao "
             "menor nível informado.  \n"
             "- O HTS de importação **não é igual** ao código de exportação (Schedule B) a partir do 7º dígito: "
-            "ao trocar para Exportação, use 6 dígitos ou um número válido da Schedule B.  \n\n"
+            "ao trocar para Exportação, só valem os 6 primeiros dígitos.  \n\n"
             "**Base de valor (filtro na barra lateral):** **FOB** (*Customs Value*, padrão) é o valor "
             "aduaneiro: preço pago ou a pagar pela mercadoria, sem frete, seguro nem tarifas de importação. "
             "**CIF** (*CIF Import Value*) é o Customs Value mais frete, seguro e outras despesas até o "
@@ -646,8 +641,9 @@ hts_input = st.sidebar.text_area(
     value="",
     placeholder="Ex: 0306144030",
     help=(
-        "Aceita códigos de 6, 8 ou 10 dígitos (ex: 090210, 09021010 ou 0902.10.10.15) — pontos "
-        "são removidos automaticamente. Pode informar vários, um por linha, todos com o mesmo "
+        "Importação: aceita códigos de 6, 8 ou 10 dígitos (ex: 090210, 09021010 ou 0902.10.10.15). "
+        "Exportação: só 6 dígitos (códigos maiores são reduzidos aos 6 primeiros). Pontos são "
+        "removidos automaticamente. Pode informar vários, um por linha, todos com o mesmo "
         "tamanho (se misturar, todos são reduzidos ao menor)."
     ),
 )
@@ -658,17 +654,10 @@ _gran_export = "6"
 if eh_export:
     _hts_originais = list(hts_codes)
     hts_codes, _gran_export = export_hts_plan(hts_codes)
-    if _gran_export == "10":
+    if hts_codes != _hts_originais:
         st.sidebar.caption(
-            "ℹ️ Exportação com **10 dígitos** usa a numeração **Schedule B** (não é a mesma do HTS de "
-            "importação, só os 6 primeiros dígitos coincidem). Se não vier nenhum dado, o número pode não "
-            "existir na Schedule B: tente os 6 primeiros dígitos."
-        )
-    elif hts_codes != _hts_originais:
-        st.sidebar.caption(
-            "ℹ️ Em exportação só existem códigos de **6 dígitos** (iguais ao HTS) ou de **10 dígitos** "
-            "(Schedule B, quando todos os códigos informados têm 10). Os códigos informados foram "
-            "reduzidos a 6 dígitos (" + ", ".join(hts_codes) + ")."
+            "ℹ️ Em exportação só são aceitos códigos de **6 dígitos**. Os códigos informados foram "
+            "reduzidos aos 6 primeiros (" + ", ".join(hts_codes) + ")."
         )
 else:
     _hts_originais = list(hts_codes)
@@ -798,8 +787,9 @@ def _descobrir_opcoes(hts_tuple, ano_ini, ano_fim, paises_tuple, dimensao, _toke
 def _listar_opcoes(hts_t, paises_t, dimensao, rotulo_spinner):
     """Retorna (opções, falhou). Em caso de falha devolve a lista completa."""
     completo = sorted(COUNTRY_CODES.keys() if dimensao == "pais" else DISTRICT_CODES.keys())
-    if not TOKEN:
-        return completo, True
+    # Sem pesquisa prévia (era lenta e gastava consultas do limite do DataWeb):
+    # mostra todas as opções; país/via sem comércio simplesmente volta sem dados.
+    return completo, False
     with st.sidebar:
         with st.spinner(rotulo_spinner):
             try:
@@ -990,15 +980,7 @@ if buscar:
         st.stop()
 
     monthly = periodo_tipo == "Mensal"
-    # Em exportação com 10 dígitos o número precisa existir na Schedule B; o
-    # DataWeb rejeita (ou devolve vazio) um HTS de importação que não exista lá.
-    _DICA_EXPORT10 = (
-        "\n\n💡 Em exportação, códigos de **10 dígitos** são da numeração **Schedule B**, que não é igual "
-        "à do HTS de importação (o DataWeb rejeita números que não existam nela). Tente os **6 primeiros "
-        "dígitos** do código ou procure o número em https://www.census.gov/foreign-trade/schedules/b/."
-        if (eh_export and _gran_export == "10") else ""
-    )
-
+    _DICA_EXPORT10 = ""
     # No modo Mensal, sempre consulta pelo menos alguns anos extras pra
     # trás -- garante que a projeção (janela fixa de 60 meses) sempre
     # tenha histórico suficiente, mesmo que o usuário peça um período
@@ -1114,7 +1096,9 @@ if buscar:
         if not dfs_brutos or all(d.empty for d in dfs_brutos.values()):
             st.warning(
                 "A consulta não retornou dados para esse(s) HTS, período e filtros."
-                + _DICA_EXPORT10
+                + (" Os países/vias selecionados podem não ter comércio registrado para esse HTS "
+                   "nesse período: tente outros ou deixe os filtros vazios (= todos)."
+                   if (countries or districts) else "")
             )
             st.stop()
 
