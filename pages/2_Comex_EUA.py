@@ -690,10 +690,15 @@ else:
         list(BASES_VALOR_IMPORT.keys()),
         index=0,
         key="base_valor_import",
+        disabled=not metrica_valor,
         help="FOB (Customs Value): preço na origem, sem frete, seguro nem tarifas. "
              "CIF: Customs Value + frete e seguro (sem tarifas). "
-             "CIF − FOB: só o custo de frete e seguro.",
+             "CIF − FOB: só o custo de frete e seguro. "
+             "A base só altera o VALOR (e o preço médio, que é valor ÷ quantidade); a quantidade "
+             "física é a mesma em qualquer base. Fica desativada quando só \"Quantidade\" está marcada.",
     )
+    if not metrica_valor:
+        base_valor = list(BASES_VALOR_IMPORT.keys())[0]
     base_curta = BASES_VALOR_IMPORT[base_valor][1]
 
 periodo_tipo = st.sidebar.radio("Período", ["Anual", "Mensal"], horizontal=True)
@@ -2809,28 +2814,43 @@ if "df_eua_multi" in st.session_state:
                                 key=f"evolucao_total_{combo_id}")
 
             elif visao_evolucao == "Por país":
+                ver_bloco_evol = st.toggle(
+                    tx("Ver por bloco econômico (soma dos países de cada bloco)"),
+                    key=f"toggle_bloco_evol_{combo_id}",
+                )
+                if ver_bloco_evol:
+                    st.caption(tx(
+                        "Blocos se sobrepõem (ex.: Canadá e México estão no USMCA e na APEC), então a soma "
+                        "dos blocos pode superar o total. Composição dos blocos em \"Fontes e base de valor\"."
+                    ))
                 periodo_v = recortar_periodo(periodo_cols)
                 nota_ano_em_andamento(periodo_v)
-                if not paises_global and not blocos_global:
+                if not ver_bloco_evol and not paises_global and not blocos_global:
                     st.info(tx("Selecione ao menos um país de origem (ou bloco) no painel de filtros."))
                 agr = df_fonte_grafico.groupby(country_col)[periodo_v].sum(min_count=1)
-                paises_plot = [c for c in paises_global if c in agr.index]
+                # Com o botão ligado, mostra TODOS os blocos (em vez dos países/blocos do filtro)
+                blocos_evol = list(BLOCOS_ECONOMICOS) if ver_bloco_evol else list(blocos_global)
+                paises_plot = [] if ver_bloco_evol else [c for c in paises_global if c in agr.index]
                 paises_plot.sort(key=lambda c: -agr.loc[c].fillna(0).sum())
                 series_plot = {c: agr.loc[c] for c in paises_plot}
                 if eh_preco:
                     _agr_p = preco_grupo(country_col, periodo_v)
                     series_plot = {c: _agr_p.loc[c] for c in paises_plot}
-                for _b in blocos_global:
+                for _b in blocos_evol:
                     if eh_preco:
                         series_plot[_b] = preco_bloco(_b, country_col, periodo_v)
                     else:
                         _m = df_fonte_grafico[country_col].map(lambda n, b=_b: pertence_bloco(n, b))
                         series_plot[_b] = df_fonte_grafico[_m][periodo_v].sum(min_count=1)
-                itens_plot = paises_plot + list(blocos_global)
+                if ver_bloco_evol:
+                    # só blocos com algum dado; do maior para o menor volume
+                    blocos_evol = [b for b in blocos_evol if float(pd.Series(series_plot[b]).fillna(0).sum()) > 0]
+                    blocos_evol.sort(key=lambda b: -float(pd.Series(series_plot[b]).fillna(0).sum()))
+                itens_plot = paises_plot + blocos_evol
                 x_rot = [rotulo_periodo(p) for p in periodo_v]
                 _proj_ok = bool(monthly and periodo_v and periodo_v[-1] == periodo_cols[-1])
                 _intermitentes_v.clear()
-                _proj_p = calcular_projecoes(country_col, paises_plot, list(blocos_global)) if _proj_ok else {}
+                _proj_p = calcular_projecoes(country_col, paises_plot, blocos_evol) if _proj_ok else {}
                 if _proj_p:
                     legenda_real_proj()
                 aviso_sem_projecao([nome_exibicao(n) for n in _intermitentes_v])
