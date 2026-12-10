@@ -679,32 +679,62 @@ def build_export_query(
 # 2. Chamada à API
 # --------------------------------------------------------------------------
 
+import copy as _copy
+import json as _json
+import threading as _threading
+import time as _time
+
+_RR_LOCK = _threading.Lock()          # uma chamada por vez (processo todo)
+_RR_ULTIMA = [0.0]                    # instante da última chamada
+_RR_INTERVALO = 1.2                   # segundos mínimos entre chamadas
+_RR_CACHE: dict = {}                  # chave -> (instante, resposta)
+_RR_TTL = 6 * 3600
+_RR_MAX = 64
+
+
 def run_report(query: dict, token: str) -> dict:
-    """Executa a query no endpoint runReport e retorna o JSON bruto."""
+    """Executa a query no endpoint runReport e retorna o JSON bruto.
+
+    O DataWeb limita a taxa de requisições (HTTP 429), então: (1) respostas
+    iguais são reaproveitadas do cache (6 h); (2) as chamadas são espaçadas
+    e feitas uma por vez; (3) em 429, tenta de novo com espera crescente.
+    """
+    chave = _json.dumps(query, sort_keys=True, default=str)
+    agora = _time.time()
+    hit = _RR_CACHE.get(chave)
+    if hit and agora - hit[0] < _RR_TTL:
+        return _copy.deepcopy(hit[1])
+
     headers = {
         "Content-Type": "application/json; charset=utf-8",
         "Authorization": f"Bearer {token}",
     }
-    # O DataWeb limita a taxa de requisições (HTTP 429). Tenta de novo com
-    # espera crescente antes de desistir.
-    import time
-    for tentativa in range(4):
-        resp = requests.post(
-            f"{BASE_URL}/api/v2/report2/runReport",
-            headers=headers,
-            json=query,
-            verify=False,
-            timeout=30,
-        )
-        if resp.status_code != 429 or tentativa == 3:
-            break
-        try:
-            espera = float(resp.headers.get("Retry-After", ""))
-        except ValueError:
-            espera = 0
-        time.sleep(min(max(espera, 2 * (tentativa + 1)), 15))
+    with _RR_LOCK:
+        for tentativa in range(6):
+            espera_min = _RR_INTERVALO - (_time.time() - _RR_ULTIMA[0])
+            if espera_min > 0:
+                _time.sleep(espera_min)
+            resp = requests.post(
+                f"{BASE_URL}/api/v2/report2/runReport",
+                headers=headers,
+                json=query,
+                verify=False,
+                timeout=30,
+            )
+            _RR_ULTIMA[0] = _time.time()
+            if resp.status_code not in (429, 503) or tentativa == 5:
+                break
+            try:
+                espera = float(resp.headers.get("Retry-After", ""))
+            except ValueError:
+                espera = 0
+            _time.sleep(min(max(espera, 3 * (tentativa + 1)), 30))
     resp.raise_for_status()
-    return resp.json()
+    dados = resp.json()
+    if len(_RR_CACHE) >= _RR_MAX:
+        _RR_CACHE.pop(min(_RR_CACHE, key=lambda k: _RR_CACHE[k][0]))
+    _RR_CACHE[chave] = (_time.time(), _copy.deepcopy(dados))
+    return dados
 
 
 # --------------------------------------------------------------------------
