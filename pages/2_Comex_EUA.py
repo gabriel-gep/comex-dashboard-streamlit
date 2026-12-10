@@ -1,6 +1,7 @@
 import sys
 import os
 import re
+import time
 import datetime as dt
 
 # Garante que o módulo dataweb_client.py (na raiz do projeto) seja importável
@@ -31,6 +32,17 @@ from dataweb_client import (
     DISTRICT_CODES,
 )
 import census_trade_client
+
+_MSG_429 = (
+    "⏳ O DataWeb está limitando as requisições (erro 429: muitas consultas em pouco tempo). "
+    "Aguarde cerca de **1 minuto** e clique em Buscar de novo. As consultas já feitas ficam "
+    "guardadas, então a nova tentativa tende a ser mais rápida."
+)
+
+
+def _eh_429(e):
+    t = str(e)
+    return "429" in t or "too many requests" in t.lower()
 
 # Tradução dos rótulos de medida que vêm da API (em inglês) para exibição
 TABLE_LABEL_PT = {
@@ -1036,7 +1048,10 @@ if buscar:
         try:
             response = run_report(_montar_query(years_query), TOKEN)
         except Exception as e:
-            st.error(f"Erro ao consultar a API DataWeb: {e}")
+            if _eh_429(e):
+                st.error(_MSG_429)
+            else:
+                st.error(f"Erro ao consultar a API DataWeb: {e}")
             st.stop()
 
         # Consultas Mensais com muitos países x vias x anos (ex.: vestuário)
@@ -1072,13 +1087,20 @@ if buscar:
                             if not df_y.empty:
                                 partes.setdefault(lab, []).append(df_y)
                     except Exception as e:
+                        if _eh_429(e):
+                            # limite de taxa: insistir ano a ano só piora
+                            erros_ano = [_MSG_429]
+                            break
                         erros_ano.append(f"{y}: {e}")
                 dfs_brutos = {
                     lab: pd.concat(frames, ignore_index=True)
                     for lab, frames in partes.items()
                 }
                 if erros_ano and not dfs_brutos:
-                    st.error("Erro ao consultar a API DataWeb: " + " | ".join(erros_ano[:3]))
+                    if erros_ano == [_MSG_429]:
+                        st.error(_MSG_429)
+                    else:
+                        st.error("Erro ao consultar a API DataWeb: " + " | ".join(erros_ano[:3]))
                     st.stop()
                 if erros_ano:
                     st.warning(
@@ -1101,11 +1123,14 @@ if buscar:
         # mensal só do ano corrente) e guarda até qual mês há dado.
         ytd_por_label, ytd_ate_mes = {}, {}
         if (not monthly) and str(ano_atual) in years:
+            time.sleep(1.0)  # pequena folga após a consulta principal (limite de taxa)
             try:
                 ytd_por_label, ytd_ate_mes = _buscar_ytd_ano_corrente(
                     hts_codes, countries, districts, measures, TOKEN
                 )
-            except Exception:
+            except Exception as e_ytd:
+                if _eh_429(e_ytd):
+                    st.warning(_MSG_429)
                 st.warning(
                     f"Não foi possível obter o acumulado de {ano_atual}; "
                     "esse ano não aparecerá nos gráficos anuais."
