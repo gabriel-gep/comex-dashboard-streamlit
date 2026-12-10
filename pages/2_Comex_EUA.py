@@ -1091,6 +1091,9 @@ if buscar:
                     )
             else:
                 st.error(f"Erro ao consultar a API DataWeb: {erro_resp}" + _DICA_EXPORT10)
+                with st.expander("Detalhes técnicos (consulta enviada ao DataWeb)"):
+                    import json as _json_dbg
+                    st.code(_json_dbg.dumps(_montar_query(years_query), ensure_ascii=False, indent=1), language="json")
                 st.stop()
 
         if not dfs_brutos or all(d.empty for d in dfs_brutos.values()):
